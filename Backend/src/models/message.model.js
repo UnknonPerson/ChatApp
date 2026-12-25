@@ -44,6 +44,15 @@ const messageSchema = new mongoose.Schema(
             default: ""
         },
 
+        // Optional for compatibility with older clients; new clients always send it.
+        clientMessageId: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            minlength: 36,
+            maxlength: 36,
+        },
+
         messageType: {
             type: String,
             enum: ["text", "image", "file"],
@@ -66,6 +75,16 @@ messageSchema.index({
     createdAt: -1,
     _id: -1
 });
+
+messageSchema.index(
+    { sender: 1, conversation: 1, clientMessageId: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            clientMessageId: { $type: "string" },
+        },
+    }
+);
 
 const Message = mongoose.model("Message", messageSchema);
 

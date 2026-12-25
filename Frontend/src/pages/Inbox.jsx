@@ -27,19 +27,19 @@ export default function Inbox() {
   }, [dispatch])
 
   return (
-    <main className="h-dvh overflow-hidden bg-[#F5F0E8] md:p-3 lg:p-5">
+    <main className="h-[100dvh] min-h-0 overflow-hidden bg-[#F5F0E8] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:p-3 lg:p-5">
       <div
-        className="mx-auto flex h-full w-full max-w-[1800px]
+        className="mx-auto flex h-full min-h-0 w-full max-w-[1800px] flex-col
         overflow-hidden border-0 border-black bg-white
-        md:border-2 md:shadow-[7px_7px_0px_#171717]"
+        md:flex-row md:border-2 md:shadow-[7px_7px_0px_#171717]"
       >
         <Sidebar />
 
-        <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 md:flex-row">
           {/* Conversation list */}
           <div
-            className={`h-full min-h-0 w-full lg:flex lg:w-auto
-              ${activeConversationId ? 'hidden' : 'flex'}`}
+            className={`h-full min-h-0 w-full shrink-0 md:w-[260px] lg:w-[340px] xl:w-[390px]
+              ${activeConversationId ? 'hidden md:flex' : 'flex'}`}
           >
             <ConversationList />
           </div>
@@ -47,7 +47,7 @@ export default function Inbox() {
           {/* Chat workspace */}
           <div
             className={`min-h-0 min-w-0 flex-1
-              ${activeConversationId ? 'flex' : 'hidden lg:flex'}`}
+              ${activeConversationId ? 'flex' : 'hidden md:flex'}`}
           >
             <ChatPanel
               onBack={() => dispatch(clearActiveConversation())}

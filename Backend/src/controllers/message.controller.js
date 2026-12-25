@@ -1,11 +1,15 @@
 import Conversation from '../models/conversation.model.js'
 import mongoose from 'mongoose';
 import Message from "../models/message.model.js";
+import {
+    createIdempotentMessage,
+    isValidClientMessageId,
+} from "../utils/createIdempotentMessage.js";
 
 
 export const sendMessage = async (req, res) => {
     try {
-        const { conversationId, content } = req.body;
+        const { conversationId, content, clientMessageId } = req.body;
         const userId = req.user.userId;
 
         // 1. Validate conversation ID
@@ -27,6 +31,17 @@ export const sendMessage = async (req, res) => {
             return res.status(400).json({
                 success: false,
                 message: "Message content is required"
+            });
+        }
+
+        if (
+            clientMessageId !== undefined &&
+            !isValidClientMessageId(clientMessageId)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid client message ID",
+                code: "INVALID_CLIENT_MESSAGE_ID",
             });
         }
 
@@ -53,25 +68,36 @@ export const sendMessage = async (req, res) => {
         }
 
         // 5. Create the message
-        const newMessage = await Message.create({
-            conversation: conversationId,
-            sender: userId,
+        const { message: newMessage, created } = await createIdempotentMessage({
+            Message,
+            conversation,
+            senderId: userId,
             content: content.trim(),
-            messageType: "text"
+            clientMessageId,
         });
 
-        // 6. Update the conversation's latest message
-        conversation.lastMessage = newMessage._id;
-        await conversation.save();
+        // Retries must not move the conversation's latest message backwards.
+        if (created) {
+            conversation.lastMessage = newMessage._id;
+            await conversation.save();
+        }
 
         // 7. Return the response
-        return res.status(201).json({
+        return res.status(created ? 201 : 200).json({
             success: true,
             message: "Message sent successfully",
             data: newMessage
         });
 
     } catch (error) {
+        if (error.code === "IDEMPOTENCY_KEY_CONFLICT") {
+            return res.status(409).json({
+                success: false,
+                message: error.message,
+                code: error.code,
+            });
+        }
+
         console.error("Send message error:", error);
 
         return res.status(500).json({

@@ -1,14 +1,145 @@
-
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
-import {
-  fetchMessagesAPI,
-  sendMessageAPI,
-} from './messageAPI'
+import { createClientMessageId } from './messageIdempotency.js'
+
+const normalizeId = (value) => {
+  const id = value?._id ?? value
+  return id === null || id === undefined ? '' : String(id).toLowerCase()
+}
+
+const isPopulatedEntity = (value) =>
+  Boolean(
+    value &&
+    typeof value === 'object' &&
+    value._bsontype !== 'ObjectId' &&
+    typeof value.toHexString !== 'function' &&
+    Object.keys(value).some((key) => key !== '_id')
+  )
+
+const latestTimestamp = (current, incoming) => {
+  if (!current) return incoming || null
+  if (!incoming) return current
+
+  const currentTime = new Date(current).getTime()
+  const incomingTime = new Date(incoming).getTime()
+  if (!Number.isFinite(currentTime)) return incoming
+  if (!Number.isFinite(incomingTime)) return current
+  return incomingTime > currentTime ? incoming : current
+}
+
+const mergeReceipts = (currentReceipts = [], incomingReceipts = []) => {
+  const receiptsByUser = new Map()
+
+  for (const receipt of [...currentReceipts, ...incomingReceipts]) {
+    const userId = normalizeId(receipt.user)
+    if (!userId) continue
+
+    const existing = receiptsByUser.get(userId)
+    if (!existing) {
+      receiptsByUser.set(userId, { ...receipt })
+      continue
+    }
+
+    const existingUserIsPopulated = isPopulatedEntity(existing.user)
+    const incomingUserIsPopulated = isPopulatedEntity(receipt.user)
+    receiptsByUser.set(userId, {
+      ...existing,
+      ...receipt,
+      user: incomingUserIsPopulated || !existingUserIsPopulated
+        ? receipt.user
+        : existing.user,
+      deliveredAt: latestTimestamp(existing.deliveredAt, receipt.deliveredAt),
+      readAt: latestTimestamp(existing.readAt, receipt.readAt),
+    })
+  }
+
+  return [...receiptsByUser.values()]
+}
+
+const mergePopulatedValue = (current, incoming) => {
+  const currentPopulated = isPopulatedEntity(current)
+  const incomingPopulated = isPopulatedEntity(incoming)
+
+  if (currentPopulated && incomingPopulated) return { ...current, ...incoming }
+  if (incomingPopulated) return incoming
+  if (currentPopulated) return current
+  return incoming ?? current
+}
+
+const mergeMessage = (current, incoming) => ({
+  ...current,
+  ...incoming,
+  sender: mergePopulatedValue(current.sender, incoming.sender),
+  conversation: mergePopulatedValue(current.conversation, incoming.conversation),
+  receipts: mergeReceipts(current.receipts, incoming.receipts),
+})
+
+const compareMessagesChronologically = (left, right) => {
+  const leftTime = new Date(left.createdAt || 0).getTime()
+  const rightTime = new Date(right.createdAt || 0).getTime()
+  const safeLeftTime = Number.isFinite(leftTime) ? leftTime : 0
+  const safeRightTime = Number.isFinite(rightTime) ? rightTime : 0
+
+  if (safeLeftTime !== safeRightTime) return safeLeftTime - safeRightTime
+  return normalizeId(left._id).localeCompare(normalizeId(right._id))
+}
+
+const mergeMessageLists = (currentMessages = [], incomingMessages = []) => {
+  const messagesById = new Map()
+
+  for (const message of currentMessages) {
+    const id = normalizeId(message._id)
+    if (!id) continue
+    messagesById.set(id, mergeMessage(messagesById.get(id) || {}, message))
+  }
+
+  for (const message of incomingMessages) {
+    const id = normalizeId(message._id)
+    if (!id) continue
+    messagesById.set(id, mergeMessage(messagesById.get(id) || {}, message))
+  }
+
+  return [...messagesById.values()].sort(compareMessagesChronologically)
+}
+
+const upsertMessage = (state, conversationId, message) => {
+  const key = normalizeId(conversationId)
+  if (!key || !message?._id) return
+  state.messagesByConversation[key] = mergeMessageLists(
+    state.messagesByConversation[key] || [],
+    [message]
+  )
+}
+
+const clearFetchRequest = (state, conversationId, page, requestId) => {
+  const requests = state.fetchRequestsByConversation[conversationId]
+  if (!requests || requests[page] !== requestId) return false
+
+  delete requests[page]
+  if (Object.keys(requests).length === 0) {
+    delete state.fetchRequestsByConversation[conversationId]
+  }
+  state.loadingByConversation[conversationId] = Boolean(
+    state.fetchRequestsByConversation[conversationId]
+  )
+  return true
+}
+
+const clearSendRequest = (state, conversationId, requestId) => {
+  const requests = state.sendRequestsByConversation[conversationId]
+  if (!requests) return
+
+  delete requests[requestId]
+  state.sendingByConversation[conversationId] = Object.keys(requests).length > 0
+  if (!state.sendingByConversation[conversationId]) {
+    delete state.sendRequestsByConversation[conversationId]
+  }
+}
 
 export const fetchMessages = createAsyncThunk(
   'messages/fetch',
   async ({ conversationId, page = 1 }, { rejectWithValue }) => {
     try {
+      const { fetchMessagesAPI } = await import('./messageAPI.js')
       return {
         conversationId,
         ...(await fetchMessagesAPI({ conversationId, page })),
@@ -25,9 +156,11 @@ export const sendMessage = createAsyncThunk(
   'messages/send',
   async (payload, { rejectWithValue }) => {
     try {
+      const { sendMessageAPI } = await import('./messageAPI.js')
+      const clientMessageId = payload.clientMessageId || createClientMessageId()
       return {
         conversationId: payload.conversationId,
-        message: await sendMessageAPI(payload),
+        message: await sendMessageAPI({ ...payload, clientMessageId }),
       }
     } catch (error) {
       return rejectWithValue(
@@ -40,9 +173,12 @@ export const sendMessage = createAsyncThunk(
 const initialState = {
   messagesByConversation: {},
   paginationByConversation: {},
-  loading: false,
-  sending: false,
-  error: null,
+  initialPageLoadedByConversation: {},
+  loadingByConversation: {},
+  sendingByConversation: {},
+  errorsByConversation: {},
+  fetchRequestsByConversation: {},
+  sendRequestsByConversation: {},
 }
 
 const messageSlice = createSlice({
@@ -50,70 +186,52 @@ const messageSlice = createSlice({
   initialState,
 
   reducers: {
-    clearMessagesError: (state) => {
-      state.error = null
+    clearMessagesError: (state, action) => {
+      const conversationId = action.payload && normalizeId(action.payload)
+      if (conversationId) delete state.errorsByConversation[conversationId]
+      else state.errorsByConversation = {}
     },
 
     addIncomingMessage: (state, action) => {
       const { conversationId, message } = action.payload
-      const id = String(conversationId)
-
-      if (!state.messagesByConversation[id]) {
-        state.messagesByConversation[id] = []
-      }
-
-      const messages = state.messagesByConversation[id]
-
-      const exists = messages.some(
-        (item) => String(item._id) === String(message._id)
-      )
-
-      if (!exists) {
-        messages.push(message)
-      }
+      upsertMessage(state, conversationId, message)
     },
 
     updateMessageDelivery: (state, action) => {
       const { messageId, userId, deliveredAt } = action.payload
+      const targetMessageId = normalizeId(messageId)
+      const targetUserId = normalizeId(userId)
 
       Object.values(state.messagesByConversation).forEach((messages) => {
         const message = messages.find(
-          (item) => String(item._id) === String(messageId)
+          (item) => normalizeId(item._id) === targetMessageId
         )
-
         if (!message) return
 
         const receipt = message.receipts?.find(
-          (item) =>
-            String(item.user?._id || item.user) === String(userId)
+          (item) => normalizeId(item.user) === targetUserId
         )
-
         if (receipt) {
-          receipt.deliveredAt = deliveredAt
+          receipt.deliveredAt = latestTimestamp(receipt.deliveredAt, deliveredAt)
         }
       })
     },
 
     markMessagesRead: (state, action) => {
       const { conversationId, messageIds, userId, readAt } = action.payload
-
+      const targetIds = new Set((messageIds || []).map(normalizeId))
+      const targetUserId = normalizeId(userId)
       const messages =
-        state.messagesByConversation[String(conversationId)] || []
+        state.messagesByConversation[normalizeId(conversationId)] || []
 
       messages.forEach((message) => {
-        const isTargetMessage = messageIds.some(
-          (id) => String(id) === String(message._id)
-        )
-
-        if (!isTargetMessage) return
+        if (!targetIds.has(normalizeId(message._id))) return
 
         const receipt = message.receipts?.find(
-          (item) =>
-            String(item.user?._id || item.user) === String(userId)
+          (item) => normalizeId(item.user) === targetUserId
         )
-
         if (receipt) {
-          receipt.readAt = readAt
+          receipt.readAt = latestTimestamp(receipt.readAt, readAt)
         }
       })
     },
@@ -121,73 +239,84 @@ const messageSlice = createSlice({
 
   extraReducers: (builder) => {
     builder
-      .addCase(fetchMessages.pending, (state) => {
-        state.loading = true
-        state.error = null
+      .addCase(fetchMessages.pending, (state, action) => {
+        const id = normalizeId(action.meta.arg.conversationId)
+        const page = Number(action.meta.arg.page || 1)
+        if (!state.fetchRequestsByConversation[id]) {
+          state.fetchRequestsByConversation[id] = {}
+        }
+        state.fetchRequestsByConversation[id][page] = action.meta.requestId
+        state.loadingByConversation[id] = true
+        delete state.errorsByConversation[id]
       })
 
       .addCase(fetchMessages.fulfilled, (state, action) => {
-        state.loading = false
+        const { conversationId, messages, pagination } = action.payload
+        const id = normalizeId(conversationId)
+        const page = Number(action.meta.arg.page || 1)
+        if (!clearFetchRequest(state, id, page, action.meta.requestId)) return
 
-        const {
-          conversationId,
-          messages,
-          pagination,
-        } = action.payload
+        if (page === 1) state.initialPageLoadedByConversation[id] = true
 
-        const id = String(conversationId)
-        const existing = state.messagesByConversation[id] || []
+        state.messagesByConversation[id] = mergeMessageLists(
+          state.messagesByConversation[id] || [],
+          messages || []
+        )
 
-        if (pagination.currentPage === 1) {
-          state.messagesByConversation[id] = messages
-        } else {
-          const existingIds = new Set(
-            existing.map((message) => String(message._id))
-          )
-
-          state.messagesByConversation[id] = [
-            ...messages.filter(
-              (message) => !existingIds.has(String(message._id))
-            ),
-            ...existing,
-          ]
+        const previousPagination = state.paginationByConversation[id]
+        const currentPage = Math.max(
+          previousPagination?.currentPage || 0,
+          pagination?.currentPage || page
+        )
+        const totalPages = Math.max(
+          previousPagination?.totalPages || 0,
+          pagination?.totalPages || 0
+        )
+        const totalMessages = Math.max(
+          previousPagination?.totalMessages || 0,
+          pagination?.totalMessages || 0
+        )
+        state.paginationByConversation[id] = {
+          ...previousPagination,
+          ...pagination,
+          currentPage,
+          totalPages,
+          totalMessages,
+          hasNextPage: currentPage < totalPages,
+          hasPreviousPage: currentPage > 1,
         }
-
-        state.paginationByConversation[id] = pagination
       })
 
       .addCase(fetchMessages.rejected, (state, action) => {
-        state.loading = false
-        state.error = action.payload
+        const id = normalizeId(action.meta.arg.conversationId)
+        const page = Number(action.meta.arg.page || 1)
+        if (!clearFetchRequest(state, id, page, action.meta.requestId)) return
+        state.errorsByConversation[id] =
+          action.payload || action.error.message || 'Failed to load messages'
       })
 
-      .addCase(sendMessage.pending, (state) => {
-        state.sending = true
-        state.error = null
+      .addCase(sendMessage.pending, (state, action) => {
+        const id = normalizeId(action.meta.arg.conversationId)
+        if (!state.sendRequestsByConversation[id]) {
+          state.sendRequestsByConversation[id] = {}
+        }
+        state.sendRequestsByConversation[id][action.meta.requestId] = true
+        state.sendingByConversation[id] = true
+        delete state.errorsByConversation[id]
       })
 
       .addCase(sendMessage.fulfilled, (state, action) => {
-        state.sending = false
-
         const { conversationId, message } = action.payload
-        const id = String(conversationId)
-
-        if (!state.messagesByConversation[id]) {
-          state.messagesByConversation[id] = []
-        }
-
-        const messages = state.messagesByConversation[id]
-
-        if (!messages.some(
-          (item) => String(item._id) === String(message._id)
-        )) {
-          messages.push(message)
-        }
+        const id = normalizeId(conversationId)
+        clearSendRequest(state, id, action.meta.requestId)
+        upsertMessage(state, id, message)
       })
 
       .addCase(sendMessage.rejected, (state, action) => {
-        state.sending = false
-        state.error = action.payload
+        const id = normalizeId(action.meta.arg.conversationId)
+        clearSendRequest(state, id, action.meta.requestId)
+        state.errorsByConversation[id] =
+          action.payload || action.error.message || 'Failed to send message'
       })
   },
 })

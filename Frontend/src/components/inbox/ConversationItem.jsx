@@ -3,7 +3,7 @@ import { CheckCheck } from 'lucide-react'
 
 function getOtherParticipant(conversation, currentUserId) {
   return conversation.participants?.find(
-    (participant) => participant._id !== currentUserId
+    (participant) => String(participant._id) !== String(currentUserId)
   ) || conversation.participants?.[0]
 }
 
@@ -28,10 +28,12 @@ function formatTime(date) {
 export default function ConversationItem({
   conversation,
   currentUserId,
+  onlineUserIds = [],
   active,
   onClick,
 }) {
   const otherUser = getOtherParticipant(conversation, currentUserId)
+  const isOnline = onlineUserIds.includes(String(otherUser?._id))
   const lastMessage = conversation.lastMessage
 
   return (
@@ -50,6 +52,8 @@ export default function ConversationItem({
           <img
             src={otherUser.profilePicture}
             alt={otherUser.username}
+            loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover"
           />
         ) : (
@@ -58,6 +62,12 @@ export default function ConversationItem({
             {otherUser?.username?.charAt(0)?.toUpperCase() || '?'}
           </div>
         )}
+        <span
+          role="img"
+          aria-label={isOnline ? 'Online' : 'Offline'}
+          title={isOnline ? 'Online' : 'Offline'}
+          className={`absolute -bottom-1 -right-1 h-3.5 w-3.5 border-2 border-white ${isOnline ? 'bg-emerald-500' : 'bg-neutral-400'}`}
+        />
       </div>
 
       <div className="min-w-0 flex-1">

@@ -1,7 +1,13 @@
 
+import { useCallback } from 'react'
 import { Check, CheckCheck } from 'lucide-react'
 
-export default function MessageBubble({ message, isOwn }) {
+export default function MessageBubble({ message, isOwn, onMessageNode }) {
+  const attachMessageNode = useCallback(
+    (node) => onMessageNode?.(String(message._id), node),
+    [message._id, onMessageNode]
+  )
+
   const time = message.createdAt
     ? new Date(message.createdAt).toLocaleTimeString([], {
         hour: '2-digit',
@@ -29,7 +35,9 @@ export default function MessageBubble({ message, isOwn }) {
   return (
     <div className={`flex w-full ${isOwn ? 'justify-end' : 'justify-start'}`}>
       <div
-        className={`max-w-[85%] sm:max-w-[70%] md:max-w-[65%]
+        ref={attachMessageNode}
+        data-message-id={message._id}
+        className={`min-w-0 max-w-[90%] sm:max-w-[70%] md:max-w-[65%]
           border-2 border-black px-4 py-3
           shadow-[3px_3px_0px_#171717]
           ${isOwn ? 'bg-[#F9E547]' : 'bg-white'}`}
@@ -41,7 +49,7 @@ export default function MessageBubble({ message, isOwn }) {
           </p>
         )}
 
-        <p className="whitespace-pre-wrap break-words text-sm
+        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm
           font-medium leading-6">
           {message.content}
         </p>

@@ -3,7 +3,7 @@ import { io } from 'socket.io-client'
 
 let socket = null
 
-export const connectSocket = () => {
+export const connectSocket = ({ deferConnect = false } = {}) => {
   if (socket?.connected) return socket
 
   if (!socket) {
@@ -11,12 +11,12 @@ export const connectSocket = () => {
       withCredentials: true,
       autoConnect: false,
       reconnection: true,
-      reconnectionAttempts: 5,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
     })
   }
 
-  socket.connect()
+  if (!deferConnect) socket.connect()
   return socket
 }
 

@@ -87,7 +87,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => setShowPassword(!showPassword)}
-            className="absolute bottom-3.5 right-3
+            className="absolute bottom-1.5 right-1.5 flex h-11 w-11 items-center justify-center
               text-neutral-500 hover:text-black"
             aria-label="Toggle password visibility"
           >

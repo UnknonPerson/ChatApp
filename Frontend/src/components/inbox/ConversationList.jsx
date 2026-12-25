@@ -13,13 +13,14 @@ export default function ConversationList() {
   )
 
   const currentUser = useSelector((state) => state.auth.user)
+  const onlineUserIds = useSelector((state) => state.presence.onlineUserIds)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
 
   const filteredConversations = useMemo(() => {
     return items.filter((conversation) => {
       const otherUser = conversation.participants?.find(
-        (p) => p._id !== currentUser?._id
+        (p) => String(p._id) !== String(currentUser?._id)
       ) || conversation.participants?.[0]
 
       const matchesSearch = otherUser?.username
@@ -80,7 +81,7 @@ export default function ConversationList() {
             <button
               key={item}
               onClick={() => setFilter(item)}
-              className={`border-2 border-black px-4 py-2
+              className={`min-h-11 border-2 border-black px-4 py-2.5
                 text-[10px] font-black uppercase tracking-wider
                 ${filter === item
                   ? 'bg-black text-white'
@@ -138,6 +139,7 @@ export default function ConversationList() {
             key={conversation._id}
             conversation={conversation}
             currentUserId={currentUser?._id}
+            onlineUserIds={onlineUserIds}
             active={
               String(activeConversationId) === String(conversation._id)
             }

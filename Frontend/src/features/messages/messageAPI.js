@@ -19,10 +19,12 @@ export const fetchMessagesAPI = async ({
 export const sendMessageAPI = async ({
   conversationId,
   content,
+  clientMessageId,
 }) => {
   const { data } = await api.post('/messages', {
     conversationId,
     content,
+    clientMessageId,
   })
 
   return data.data

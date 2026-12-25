@@ -3,11 +3,11 @@ import { MessageSquare, Zap, Star, ArrowUpRight } from 'lucide-react'
 
 export default function AuthLayout({ children, mode }) {
   return (
-    <main className="min-h-screen bg-[#F5F0E8] p-4 md:p-7">
-      <div className="mx-auto flex min-h-[calc(100vh-56px)]
+    <main className="min-h-dvh overflow-x-hidden bg-[#F5F0E8] p-4 md:p-7">
+      <div className="mx-auto flex min-h-[calc(100dvh-32px)]
         max-w-[1440px] flex-col overflow-hidden border-2
         border-black bg-[#F5F0E8] shadow-[8px_8px_0px_#171717]
-        lg:grid lg:grid-cols-2">
+        md:min-h-[calc(100dvh-56px)] lg:grid lg:grid-cols-2">
 
         {/* Brand panel */}
         <section className="relative flex min-h-[260px] flex-col

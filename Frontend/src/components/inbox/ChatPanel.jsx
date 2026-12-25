@@ -1,5 +1,5 @@
 
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import {
   MessageSquare,
@@ -14,22 +14,28 @@ import {
 import { getSocket } from '../../services/socket'
 import MessageList from '../chat/MessageList'
 import MessageComposer from '../chat/MessageComposer'
+import { formatTypingIndicator } from '../chat/typingIndicator'
+
+const EMPTY_MESSAGES = []
 
 export default function ChatPanel({ onBack }) {
   const dispatch = useDispatch()
+  const [typingState, setTypingState] = useState({ conversationId: '', users: [] })
 
   const { items, activeConversationId } = useSelector(
     (state) => state.conversations
   )
 
   const { user } = useSelector((state) => state.auth)
+  const onlineUserIds = useSelector((state) => state.presence.onlineUserIds)
 
   const {
     messagesByConversation,
     paginationByConversation,
-    loading,
-    sending,
-    error,
+    loadingByConversation,
+    sendingByConversation,
+    errorsByConversation,
+    initialPageLoadedByConversation,
   } = useSelector((state) => state.messages)
 
   const conversation = items.find(
@@ -37,18 +43,30 @@ export default function ChatPanel({ onBack }) {
   )
 
   const conversationId = conversation?._id
+  const conversationKey = String(conversationId || '').toLowerCase()
+  const loading = Boolean(loadingByConversation[conversationKey])
+  const sending = Boolean(sendingByConversation[conversationKey])
+  const error = errorsByConversation[conversationKey]
 
   const messages = conversationId
-    ? messagesByConversation[conversationId] || []
-    : []
+    ? messagesByConversation[conversationKey] || EMPTY_MESSAGES
+    : EMPTY_MESSAGES
 
   const pagination = conversationId
-    ? paginationByConversation[conversationId]
+    ? paginationByConversation[conversationKey]
     : null
 
   const otherUser = conversation?.participants?.find(
     (participant) => String(participant._id) !== String(user?._id)
   ) || conversation?.participants?.[0]
+  const otherUserOnline = onlineUserIds.includes(String(otherUser?._id))
+
+  const activeTypingUsers = typingState.conversationId === conversationKey ? typingState.users : []
+  const typingLabel = formatTypingIndicator(
+    activeTypingUsers,
+    conversation?.participants,
+    user?._id
+  )
 
   // Join the selected conversation room.
   useEffect(() => {
@@ -71,75 +89,94 @@ export default function ChatPanel({ onBack }) {
 
     return () => {
       socket.off('connect', joinRoom)
+      if (socket.connected) {
+        socket.emit('leave_conversation', String(conversationId))
+      }
     }
   }, [conversationId])
+
+  const handleTypingStart = useCallback(() => {
+    const socket = getSocket()
+    if (conversationKey && socket?.connected) socket.emit('typing', conversationKey)
+  }, [conversationKey])
+
+  const handleTypingStop = useCallback(() => {
+    const socket = getSocket()
+    if (conversationKey && socket?.connected) socket.emit('stop_typing', conversationKey)
+  }, [conversationKey])
+
+  useEffect(() => {
+    if (!conversationId) return undefined
+    const socket = getSocket()
+    if (!socket) return undefined
+    const activeConversationId = String(conversationId)
+    const timers = new Map()
+    const stopUser = (userId) => {
+      const key = String(userId)
+      const timer = timers.get(key)
+      if (timer) clearTimeout(timer)
+      timers.delete(key)
+      setTypingState((current) => ({
+        conversationId: activeConversationId,
+        users: (current.conversationId === activeConversationId ? current.users : [])
+          .filter((id) => String(id) !== key),
+      }))
+    }
+    const handleTyping = (payload) => {
+      if (String(payload?.conversationId) !== activeConversationId || !payload?.userId) return
+      if (String(payload.userId) === String(user?._id)) return
+      const key = String(payload.userId)
+      setTypingState((current) => {
+        const users = current.conversationId === activeConversationId ? current.users : []
+        return {
+          conversationId: activeConversationId,
+          users: users.some((id) => String(id) === key) ? users : [...users, payload.userId],
+        }
+      })
+      if (timers.has(key)) clearTimeout(timers.get(key))
+      timers.set(key, setTimeout(() => stopUser(payload.userId), 12000))
+    }
+    const handleStopped = (payload) => {
+      if (String(payload?.conversationId) !== activeConversationId || !payload?.userId) return
+      stopUser(payload.userId)
+    }
+    socket.on('user_typing', handleTyping)
+    socket.on('user_stopped_typing', handleStopped)
+    return () => {
+      socket.off('user_typing', handleTyping)
+      socket.off('user_stopped_typing', handleStopped)
+      setTypingState((current) => current.conversationId === activeConversationId
+        ? { conversationId: '', users: [] }
+        : current)
+      timers.forEach((timer) => clearTimeout(timer))
+      timers.clear()
+    }
+  }, [conversationId, user?._id])
 
   // Fetch messages for the selected conversation.
   useEffect(() => {
     if (
       conversationId &&
-      !messagesByConversation[conversationId]
+      !initialPageLoadedByConversation[conversationKey] &&
+      !loading &&
+      !error
     ) {
       dispatch(fetchMessages({
         conversationId,
         page: 1,
       }))
     }
-  }, [conversationId, dispatch, messagesByConversation])
-
-  // Mark incoming messages as read.
-  useEffect(() => {
-    if (!conversationId || !user?._id) return
-
-    const socket = getSocket()
-    if (!socket) return
-
-    const markAsRead = () => {
-      const unreadMessageIds = messages
-        .filter((message) => {
-          const senderId =
-            typeof message.sender === 'object'
-              ? message.sender?._id
-              : message.sender
-
-          // Ignore messages sent by the current user.
-          if (String(senderId) === String(user._id)) {
-            return false
-          }
-
-          const receipt = message.receipts?.find(
-            (item) =>
-              String(item.user?._id || item.user) === String(user._id)
-          )
-
-          return receipt && !receipt.readAt
-        })
-        .map((message) => String(message._id))
-
-      if (!unreadMessageIds.length) return
-
-      // Backend accepts up to 100 message IDs per event.
-      for (let i = 0; i < unreadMessageIds.length; i += 100) {
-        socket.emit('mark_messages_read', {
-          conversationId: String(conversationId),
-          messageIds: unreadMessageIds.slice(i, i + 100),
-        })
-      }
-    }
-
-    if (socket.connected) {
-      markAsRead()
-    }
-
-    socket.on('connect', markAsRead)
-
-    return () => {
-      socket.off('connect', markAsRead)
-    }
-  }, [conversationId, messages, user?._id])
+  }, [
+    conversationId,
+    conversationKey,
+    dispatch,
+    error,
+    initialPageLoadedByConversation,
+    loading,
+  ])
 
   // Send message with server acknowledgement.
-  const handleSend = (content) => {
+  const handleSend = (content, clientMessageId) => {
     return new Promise((resolve, reject) => {
       const socket = getSocket()
 
@@ -153,6 +190,7 @@ export default function ChatPanel({ onBack }) {
         {
           conversationId: String(conversationId),
           content,
+          clientMessageId,
         },
         (error, response) => {
           if (error) {
@@ -189,7 +227,7 @@ export default function ChatPanel({ onBack }) {
     return (
       <section
         className="hidden flex-1 items-center justify-center
-          bg-[#F5F0E8] lg:flex"
+          bg-[#F5F0E8] md:flex"
       >
         <div className="text-center">
           <MessageSquare size={55} className="mx-auto mb-5" />
@@ -220,7 +258,7 @@ export default function ChatPanel({ onBack }) {
         <div className="flex min-w-0 items-center gap-3">
           <button
             onClick={onBack}
-            className="flex h-9 w-9 shrink-0 items-center
+            className="flex h-11 w-11 shrink-0 items-center
               justify-center lg:hidden"
             aria-label="Back to conversations"
           >
@@ -236,6 +274,8 @@ export default function ChatPanel({ onBack }) {
               <img
                 src={otherUser.profilePicture}
                 alt={otherUser.username}
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -248,17 +288,15 @@ export default function ChatPanel({ onBack }) {
               {otherUser?.username || 'Unknown user'}
             </h2>
 
-            <p
-              className="text-[10px] font-bold uppercase
-                tracking-wider text-neutral-500"
-            >
-              NEOCHAT CONVERSATION
+            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+              <span className={`h-2 w-2 ${otherUserOnline ? 'bg-emerald-500' : 'bg-neutral-400'}`} />
+              {otherUserOnline ? 'ONLINE' : 'OFFLINE'}
             </p>
           </div>
         </div>
 
         <button
-          className="flex h-10 w-10 items-center
+          className="flex h-11 w-11 items-center
             justify-center hover:bg-[#F9E547]"
           aria-label="More options"
         >
@@ -283,8 +321,15 @@ export default function ChatPanel({ onBack }) {
       <MessageList
         messages={messages}
         currentUserId={user?._id}
+        conversationId={String(conversationId)}
         loading={loading}
       />
+
+      {typingLabel && (
+        <p role="status" aria-live="polite" className="shrink-0 px-5 pb-2 text-xs font-semibold text-neutral-500">
+          {typingLabel}
+        </p>
+      )}
 
       {/* Error */}
       {error && (
@@ -302,6 +347,9 @@ export default function ChatPanel({ onBack }) {
       <MessageComposer
         onSend={handleSend}
         sending={sending}
+        conversationId={String(conversationId)}
+        onTypingStart={handleTypingStart}
+        onTypingStop={handleTypingStop}
       />
     </section>
   )
