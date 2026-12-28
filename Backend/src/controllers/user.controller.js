@@ -6,16 +6,16 @@ export const searchUsers = async (req, res) => {
     try {
         const { query } = req.query;
 
-        if (!query || query.trim().length < 2) {
+        if (typeof query !== "string" || query.includes("\0") || query.trim().length < 2 || query.trim().length > 20) {
             return res.status(400).json({
                 success: false,
-                message: "Search query must contain at least 2 characters"
+                message: "Search query must contain 2 to 20 characters"
             });
         }
 
         const users = await User.find({
             username: {
-                $regex: query.trim(),
+                $regex: query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
                 $options: "i"
             },
             _id: { $ne: req.user.userId }
@@ -85,7 +85,11 @@ export const updateProfile = async (req, res) => {
         const userId = req.user.userId;
 
         // 2. Get allowed fields
-        const { username, profilePicture } = req.body;
+        const { username, profilePicture } = req.body ?? {};
+        if ((username !== undefined && (typeof username !== "string" || username.trim().length > 20)) ||
+            (profilePicture != null && (typeof profilePicture !== "string" || profilePicture.length > 2048))) {
+            return res.status(400).json({ success: false, message: "Invalid profile fields" });
+        }
 
         // 3. Build update object
         const updateData = {};
@@ -120,7 +124,7 @@ export const updateProfile = async (req, res) => {
             userId,
             { $set: updateData },
             {
-                new: true,
+                returnDocument: "after",
                 runValidators: true
             }
         ).select("_id username email profilePicture createdAt updatedAt");
@@ -179,7 +183,7 @@ export const uploadProfilePicture = async (req, res) => {
                 }
             },
             {
-                new: true,
+                returnDocument: "after",
                 runValidators: true
             }
         ).select("_id username email profilePicture createdAt");

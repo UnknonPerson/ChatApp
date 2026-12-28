@@ -10,6 +10,10 @@ const conversationSchema = new mongoose.Schema(
             }
         ],
 
+        // Existing direct chats have neither field.
+        groupName: { type: String, trim: true, maxlength: 60 },
+        groupOwner: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+
         lastMessage: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "Message",

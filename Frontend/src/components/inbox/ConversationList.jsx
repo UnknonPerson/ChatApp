@@ -1,9 +1,12 @@
 
-import { useMemo, useState } from 'react'
-import { Search, Plus, SlidersHorizontal } from 'lucide-react'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { Search, Plus, Users } from 'lucide-react'
 import { useDispatch, useSelector } from 'react-redux'
 import ConversationItem from './ConversationItem'
 import { setActiveConversation } from '../../features/conversations/conversationSlice'
+
+const NewConversation = lazy(() => import('./NewConversation'))
+const GroupDialog = lazy(() => import('./GroupDialog'))
 
 export default function ConversationList() {
   const dispatch = useDispatch()
@@ -16,6 +19,7 @@ export default function ConversationList() {
   const onlineUserIds = useSelector((state) => state.presence.onlineUserIds)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
+  const [creating, setCreating] = useState(false)
 
   const filteredConversations = useMemo(() => {
     return items.filter((conversation) => {
@@ -23,13 +27,11 @@ export default function ConversationList() {
         (p) => String(p._id) !== String(currentUser?._id)
       ) || conversation.participants?.[0]
 
-      const matchesSearch = otherUser?.username
+      const matchesSearch = (conversation.groupName || otherUser?.username)
         ?.toLowerCase()
         .includes(search.toLowerCase())
 
-      // Unread filtering will be enabled when the backend
-      // exposes an unread-count field.
-      return matchesSearch && filter === 'all'
+      return matchesSearch && (filter === 'all' || conversation.unreadCount > 0)
     })
   }, [items, currentUser, search, filter])
 
@@ -37,6 +39,27 @@ export default function ConversationList() {
     <section className="flex h-full min-h-0 w-full flex-col
       border-r-2 border-black bg-[#FFFDF7] lg:w-[340px]
       xl:w-[390px]">
+
+      {creating === 'group' && <Suspense fallback={null}>
+        <GroupDialog onClose={() => setCreating(false)} onCreated={() => {
+          setFilter('all')
+          setSearch('')
+          setCreating(false)
+        }} />
+      </Suspense>}
+      {creating === true && (
+        <Suspense fallback={<p role="status">Loading search…</p>}>
+          <NewConversation
+            currentUser={currentUser}
+            onClose={() => setCreating(false)}
+            onOpened={() => {
+              setSearch('')
+              setFilter('all')
+              setCreating(false)
+            }}
+          />
+        </Suspense>
+      )}
 
       <header className="border-b-2 border-black p-5">
         <div className="flex items-start justify-between">
@@ -53,6 +76,10 @@ export default function ConversationList() {
 
           <button
             title="New conversation"
+            aria-label="New conversation"
+            aria-haspopup="dialog"
+            disabled={loading || !currentUser}
+            onClick={() => setCreating(true)}
             className="flex h-11 w-11 items-center justify-center
               border-2 border-black bg-[#F9E547]
               shadow-[3px_3px_0px_#171717]
@@ -73,14 +100,14 @@ export default function ConversationList() {
             className="min-w-0 flex-1 bg-transparent py-3
               text-xs font-semibold outline-none"
           />
-          <SlidersHorizontal size={16} className="shrink-0" />
         </div>
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           {['all', 'unread'].map((item) => (
             <button
               key={item}
               onClick={() => setFilter(item)}
+              aria-pressed={filter === item}
               className={`min-h-11 border-2 border-black px-4 py-2.5
                 text-[10px] font-black uppercase tracking-wider
                 ${filter === item
@@ -91,6 +118,10 @@ export default function ConversationList() {
               {item}
             </button>
           ))}
+          <button onClick={() => setCreating('group')} aria-haspopup="dialog"
+            className="flex min-h-11 items-center gap-2 border-2 border-black bg-[#C7B8FF] px-3 text-xs font-black">
+            <Users size={16} /> New group
+          </button>
         </div>
       </header>
 
@@ -126,9 +157,9 @@ export default function ConversationList() {
               bg-[#C7B8FF]">
               <Search size={24} />
             </div>
-            <p className="font-black">NO CHATS FOUND.</p>
+            <p className="font-black">{filter === 'unread' ? 'NO UNREAD CHATS.' : 'NO CHATS FOUND.'}</p>
             <p className="mt-2 text-xs text-neutral-500">
-              Try another search or start a new conversation.
+              {filter === 'unread' ? 'Select All to see every conversation.' : 'Try another search or start a new conversation.'}
             </p>
           </div>
         )}
@@ -143,13 +174,7 @@ export default function ConversationList() {
             active={
               String(activeConversationId) === String(conversation._id)
             }
-            onClick={() => {
-              console.log('CLICKED CONVERSATION:', conversation._id)
-
-              dispatch(setActiveConversation(conversation._id))
-
-              console.log('DISPATCHING CONVERSATION:', conversation._id)
-            }}
+            onClick={() => dispatch(setActiveConversation(conversation._id))}
           />
         ))}
       </div>

@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
 
 export const generateAccessToken = (userId) => {
     return jwt.sign(
@@ -14,7 +15,8 @@ export const generateRefreshToken = (userId) => {
     return jwt.sign(
         { userId },
         process.env.JWT_REFRESH_SECRET,
-        { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d" }
+        // Independent logins and rotations can share the same issuance second.
+        { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d", jwtid: randomUUID() }
     );
 };
 

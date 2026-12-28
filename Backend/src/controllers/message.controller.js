@@ -1,20 +1,24 @@
 import Conversation from '../models/conversation.model.js'
+import { conversationWrite } from "../utils/conversationWrite.js";
 import mongoose from 'mongoose';
+import { createHash } from 'node:crypto';
 import Message from "../models/message.model.js";
+import { getUserRoomName } from "../utils/receiptSocketHandlers.js";
+import { updateLastMessage } from "../utils/updateLastMessage.js";
 import {
     createIdempotentMessage,
     isValidClientMessageId,
 } from "../utils/createIdempotentMessage.js";
 
 
-export const sendMessage = async (req, res) => {
+export const sendMessage = (req, res) => conversationWrite(req.body?.conversationId, async () => {
     try {
-        const { conversationId, content, clientMessageId } = req.body;
+        const { conversationId, content = "", clientMessageId } = req.body ?? {};
         const userId = req.user.userId;
 
         // 1. Validate conversation ID
         if (
-            !conversationId ||
+            typeof conversationId !== "string" ||
             !mongoose.Types.ObjectId.isValid(conversationId)
         ) {
             return res.status(400).json({
@@ -26,11 +30,11 @@ export const sendMessage = async (req, res) => {
         // 2. Validate message content
         if (
             typeof content !== "string" ||
-            !content.trim()
+            (!req.file && !content.trim()) || content.length > 5000
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Message content is required"
+                message: "Message must contain 1 to 5000 characters"
             });
         }
 
@@ -73,20 +77,36 @@ export const sendMessage = async (req, res) => {
             conversation,
             senderId: userId,
             content: content.trim(),
+            attachment: req.file && {
+                attachmentName: req.file.originalname,
+                attachmentBytes: req.file.buffer,
+                attachmentHash: createHash('sha256').update(req.file.originalname).update('\0').update(req.file.buffer).digest('hex'),
+            },
             clientMessageId,
         });
 
-        // Retries must not move the conversation's latest message backwards.
+        // Freshly created documents still contain fields excluded from query projections.
+        const result = req.file ? await Message.findById(newMessage._id) : newMessage;
         if (created) {
-            conversation.lastMessage = newMessage._id;
-            await conversation.save();
+            await updateLastMessage(Conversation, Message, conversation, userId);
+            const io = req.app?.locals?.io;
+            if (io) {
+                const event = result.toObject();
+                try {
+                    await Message.populate(event, { path: "sender", select: "username profilePicture" });
+                } catch {
+                    // The send is committed. Clients also accept a sender ID.
+                    event.sender = userId;
+                }
+                io.to(conversation.participants.map(getUserRoomName)).emit("new_message", event);
+            }
         }
 
         // 7. Return the response
         return res.status(created ? 201 : 200).json({
             success: true,
             message: "Message sent successfully",
-            data: newMessage
+            data: result
         });
 
     } catch (error) {
@@ -105,8 +125,21 @@ export const sendMessage = async (req, res) => {
             message: "Failed to send message"
         });
     }
-};
+});
 
+
+export async function downloadAttachment(req, res) {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) return res.sendStatus(400);
+    const message = await Message.findById(id).select("conversation attachmentName").lean();
+    if (!message?.attachmentName || !await Conversation.exists({ _id: message.conversation, participants: req.user.userId })) {
+        return res.sendStatus(404);
+    }
+    const file = await Message.findById(id).select("+attachmentBytes");
+    if (!file?.attachmentBytes) return res.sendStatus(404);
+    res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    return res.attachment(message.attachmentName).type("application/octet-stream").send(file.attachmentBytes);
+}
 
 export const getMessages = async (req, res) => {
     try {
@@ -115,11 +148,13 @@ export const getMessages = async (req, res) => {
         const userId = req.user.userId;
 
         // 2. Get pagination parameters
-        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-        const limit = Math.min(
-            50,
-            Math.max(1, parseInt(req.query.limit, 10) || 20)
-        );
+        const { page: rawPage = "1", limit: rawLimit = "20" } = req.query;
+        const positive = value => typeof value === "string" && /^[1-9]\d{0,8}$/.test(value);
+        if (!positive(rawPage) || !positive(rawLimit) || Number(rawPage) > 10000) {
+            return res.status(400).json({ success: false, message: "Invalid pagination" });
+        }
+        const page = Number(rawPage);
+        const limit = Math.min(50, Number(rawLimit));
 
         // 3. Validate conversation ID
         if (!mongoose.Types.ObjectId.isValid(conversationId)) {
@@ -154,24 +189,20 @@ export const getMessages = async (req, res) => {
         // 6. Calculate pagination offset
         const skip = (page - 1) * limit;
 
-        // 7. Fetch messages
-        const messages = await Message.find({
-            conversation: conversationId
-        })
-            .populate("sender", "username profilePicture")
-            .sort({ createdAt: -1, _id: -1 })
-            .skip(skip)
-            .limit(limit);
+        // Run independent read-only queries after authorization.
+        const filter = { conversation: conversationId };
+        const [messages, totalMessages] = await Promise.all([
+            Message.find(filter)
+                .populate("sender", "username profilePicture")
+                .sort({ createdAt: -1, _id: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Message.countDocuments(filter),
+        ]);
 
-        // 8. Count total messages
-        const totalMessages = await Message.countDocuments({
-            conversation: conversationId
-        });
-
-        // 9. Reverse messages into chronological order
         messages.reverse();
 
-        // 10. Return response
         return res.status(200).json({
             success: true,
             messages,

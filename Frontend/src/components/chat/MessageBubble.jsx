@@ -1,8 +1,23 @@
 
-import { useCallback } from 'react'
-import { Check, CheckCheck } from 'lucide-react'
+import { memo, useCallback, useState } from 'react'
+import api from '../../services/api'
+import MessageTicks from './MessageTicks'
 
-export default function MessageBubble({ message, isOwn, onMessageNode }) {
+function MessageBubble({ message, isOwn, onMessageNode }) {
+  const [failed, setFailed] = useState(false)
+  const download = async () => {
+    setFailed(false)
+    try {
+      const { data } = await api.get('/messages/attachments/' + message._id, { responseType: 'blob' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(data)
+      link.download = message.attachmentName
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    } catch {
+      setFailed(true)
+    }
+  }
   const attachMessageNode = useCallback(
     (node) => onMessageNode?.(String(message._id), node),
     [message._id, onMessageNode]
@@ -14,23 +29,6 @@ export default function MessageBubble({ message, isOwn, onMessageNode }) {
         minute: '2-digit',
       })
     : ''
-
-  // Determine status across all recipients.
-  const receipts = message.receipts || []
-
-  const isRead =
-    receipts.length > 0 &&
-    receipts.every((receipt) => receipt.readAt)
-
-  const isDelivered =
-    receipts.length > 0 &&
-    receipts.every((receipt) => receipt.deliveredAt)
-
-  const status = isRead
-    ? 'read'
-    : isDelivered
-      ? 'delivered'
-      : 'sent'
 
   return (
     <div className={`flex w-full ${isOwn ? 'justify-end' : 'justify-start'}`}>
@@ -49,6 +47,8 @@ export default function MessageBubble({ message, isOwn, onMessageNode }) {
           </p>
         )}
 
+        {message.attachmentName && <button onClick={download} className="text-left text-sm font-bold underline [overflow-wrap:anywhere]">↓ {message.attachmentName}</button>}
+        {failed && <p role="alert">Download failed. Try again.</p>}
         <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm
           font-medium leading-6">
           {message.content}
@@ -58,31 +58,11 @@ export default function MessageBubble({ message, isOwn, onMessageNode }) {
           text-[9px] font-bold text-neutral-500">
           <span>{time}</span>
 
-          {isOwn && (
-            <>
-              {status === 'sent' && (
-                <Check size={14} aria-label="Sent" />
-              )}
-
-              {status === 'delivered' && (
-                <CheckCheck
-                  size={14}
-                  className="text-neutral-500"
-                  aria-label="Delivered"
-                />
-              )}
-
-              {status === 'read' && (
-                <CheckCheck
-                  size={14}
-                  className="text-[#765BC7]"
-                  aria-label="Read"
-                />
-              )}
-            </>
-          )}
+          {isOwn && <MessageTicks receipts={message.receipts} />}
         </div>
       </div>
     </div>
   )
 }
+
+export default memo(MessageBubble)

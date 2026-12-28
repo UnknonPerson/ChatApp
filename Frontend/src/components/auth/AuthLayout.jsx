@@ -21,7 +21,7 @@ export default function AuthLayout({ children, mode }) {
               <MessageSquare size={23} />
             </div>
             <span className="text-2xl font-black tracking-tight">
-              neo<span className="text-white">chat.</span>
+              Baat <span className="bg-black px-1 text-white">Karo.</span>
             </span>
           </div>
 
@@ -89,7 +89,7 @@ export default function AuthLayout({ children, mode }) {
 
             <p className="mt-10 text-center text-[10px]
               font-bold uppercase tracking-widest text-neutral-500">
-              NeoChat © 2026 · Made for conversations
+              Baat Karo © 2026 · Made for conversations
             </p>
           </div>
         </section>

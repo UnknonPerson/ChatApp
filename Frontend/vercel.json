@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/api/v1/:path*", "destination": "https://chatapp-992g.onrender.com/api/v1/:path*" },
+    { "source": "/socket.io/:path*", "destination": "https://chatapp-992g.onrender.com/socket.io/:path*" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/register", "destination": "/index.html" },
+    { "source": "/app/:path*", "destination": "/index.html" }
+  ]
+}

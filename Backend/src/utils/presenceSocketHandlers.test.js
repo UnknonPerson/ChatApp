@@ -12,9 +12,12 @@ const createHarness = (conversationSets = [[alice, bob], [alice, cara]]) => {
             to: (room) => ({ emit: (event, payload) => events.push({ room, event, payload }) }),
         },
         Conversation: {
-            find: async ({ participants }) => conversationSets
-                .filter((members) => members.includes(String(participants)))
-                .map((members) => ({ participants: members })),
+            find: ({ participants }) => ({
+                lean() { return this; },
+                cursor: () => conversationSets
+                    .filter((members) => members.includes(String(participants)))
+                    .map((members) => ({ participants: members })),
+            }),
         },
     });
     const events = [];

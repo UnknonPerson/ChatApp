@@ -74,6 +74,16 @@ test("invalid IDs, outsiders, and sockets outside an authorized room cannot type
     assert.equal(h.events.length, 0);
 });
 
+test("stop cancels a typing start before membership lookup completes", async () => {
+    const h = createHarness();
+    const socket = h.makeSocket("socket-a", userA);
+    const start = h.fire(socket, "typing", conversationId);
+    await h.fire(socket, "stop_typing", conversationId);
+    await start;
+    assert.deepEqual(h.events, []);
+    assert.equal(h.timers.size, 0);
+});
+
 test("stop typing clears only that user and disconnect cleans up", async () => {
     const h = createHarness();
     const a = h.makeSocket("socket-a", userA);

@@ -4,6 +4,7 @@ import messageReducer, {
   addIncomingMessage,
   fetchMessages,
   markMessagesRead,
+  sendMessage,
   updateMessageDelivery,
 } from './messageSlice.js'
 
@@ -33,6 +34,35 @@ const page = (currentPage, totalPages, totalMessages = 40) => ({
 
 const reduce = (state, action) => messageReducer(state, action)
 const initial = () => messageReducer(undefined, { type: 'test/init' })
+
+test('live inserts preserve unrelated message references and order equal timestamps by ID', () => {
+  const insert = (state, id, date) => reduce(state, addIncomingMessage({
+    conversationId: conversationA, message: makeMessage(id, date),
+  }))
+  let state = insert(initial(), 'cc', '2026-01-03')
+  const original = state.messagesByConversation[conversationA][0]
+  state = insert(state, 'bb', '2026-01-01')
+  state = insert(state, 'aa', '2026-01-01')
+  state = insert(state, 'BB', '2026-01-04')
+  const list = state.messagesByConversation[conversationA]
+  assert.deepEqual(list.map(item => item._id), ['aa', 'cc', 'BB'])
+  assert.equal(list[1], original)
+  const wrongChat = updateMessageDelivery({
+    conversationId: conversationB, messageId: 'cc', userId: userB, deliveredAt: '2026-01-05',
+  })
+  assert.equal(reduce(state, wrongChat), state)
+})
+
+test('late send responses cannot repopulate a reset session', () => {
+  const state = initial()
+  const arg = { conversationId: conversationA }
+  const response = { ...arg, message: makeMessage('a', '2026-02-01') }
+  assert.equal(reduce(state, sendMessage.fulfilled(response, 'old', arg)), state)
+  assert.equal(reduce(state, sendMessage.rejected(new Error(), 'old', arg)), state)
+  const pending = reduce(state, sendMessage.pending('new', arg))
+  const sent = reduce(pending, sendMessage.fulfilled(response, 'new', arg))
+  assert.equal(sent.messagesByConversation[conversationA].length, 1)
+})
 
 test('page-one response merges instead of overwriting a message received through Socket.IO', () => {
   let state = initial()

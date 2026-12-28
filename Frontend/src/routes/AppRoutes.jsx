@@ -1,4 +1,5 @@
 import Inbox from '../pages/Inbox'
+import AccountPage from '../pages/AccountPage'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Login from '../pages/auth/Login'
 import Register from '../pages/auth/Register'
@@ -13,23 +14,12 @@ function ProtectedRoute({ children }) {
     return (
       <div className="flex min-h-screen items-center justify-center
         bg-[#F5F0E8] font-black">
-        LOADING NEOCHAT...
+        LOADING BAAT KARO...
       </div>
     )
   }
 
   return isAuthenticated ? children : <Navigate to="/login" replace />
-}
-
-function InboxPlaceholder() {
-  return (
-    <div className="flex min-h-screen items-center justify-center
-      bg-[#F5F0E8]">
-      <h1 className="text-5xl font-black">
-        INBOX COMING SOON.
-      </h1>
-    </div>
-  )
 }
 
 export default function AppRoutes() {
@@ -46,7 +36,10 @@ export default function AppRoutes() {
             <Inbox />
           </ProtectedRoute>
         }
-      />
+      >
+        <Route path="settings" element={<AccountPage />} />
+        <Route path="developer" element={<AccountPage developer />} />
+      </Route>
 
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>

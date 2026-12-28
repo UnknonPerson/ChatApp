@@ -2,6 +2,9 @@ import {
     createIdempotentMessage,
     isValidClientMessageId,
 } from "./createIdempotentMessage.js";
+import { getUserRoomName } from "./receiptSocketHandlers.js";
+import { updateLastMessage } from "./updateLastMessage.js";
+import { conversationWrite } from "./conversationWrite.js";
 
 const isValidConversationId = (id) =>
     typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
@@ -11,7 +14,7 @@ const sameUser = (left, right) =>
     String(right?._id ?? right).toLowerCase();
 
 export const registerMessageSocketHandler = (socket, { Conversation, Message, io }) => {
-    socket.on("send_message", async (data, callback) => {
+    socket.on("send_message", (data, callback) => conversationWrite(data?.conversationId, async () => {
         const respond = (result) => {
             if (typeof callback === "function") callback(result);
         };
@@ -23,8 +26,8 @@ export const registerMessageSocketHandler = (socket, { Conversation, Message, io
                 return respond({ success: false, message: "Invalid conversation ID" });
             }
 
-            if (typeof content !== "string" || !content.trim()) {
-                return respond({ success: false, message: "Message content is required" });
+            if (typeof content !== "string" || !content.trim() || content.length > 5000) {
+                return respond({ success: false, message: "Message must contain 1 to 5000 characters" });
             }
 
             if (
@@ -62,12 +65,11 @@ export const registerMessageSocketHandler = (socket, { Conversation, Message, io
             });
 
             if (created) {
-                conversation.lastMessage = message._id;
-                await conversation.save();
+                await updateLastMessage(Conversation, Message, conversation, socket.userId);
             }
 
             await message.populate("sender", "username profilePicture");
-            io.to(conversationId).emit("new_message", message);
+            io.to(conversation.participants.map(getUserRoomName)).emit("new_message", message);
             respond({
                 success: true,
                 message: "Message sent successfully",
@@ -88,5 +90,5 @@ export const registerMessageSocketHandler = (socket, { Conversation, Message, io
                 message: "Failed to send message",
             });
         }
-    });
+    }));
 };

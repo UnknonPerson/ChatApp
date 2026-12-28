@@ -1,14 +1,14 @@
 
 import {
   MessageSquare,
-  Users,
+  CodeXml,
   Settings,
   LogOut,
   Zap,
 } from 'lucide-react'
 import { useDispatch, useSelector } from 'react-redux'
 import { logout } from '../../features/auth/authSlice'
-import { useNavigate } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 
 export default function Sidebar() {
   const dispatch = useDispatch()
@@ -38,27 +38,21 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex items-center gap-1 md:flex-col md:gap-3 lg:gap-5">
-        <button title="Inbox" aria-label="Inbox" className="flex h-11 w-11
-          items-center justify-center border-2 border-black
-          bg-[#F9E547] text-black md:h-12 md:w-12">
-          <MessageSquare size={21} />
-        </button>
-
-        <button title="Contacts" aria-label="Contacts" className="flex h-11 w-11
-          items-center justify-center text-neutral-400
-          transition hover:bg-white/10 hover:text-white md:h-12 md:w-12">
-          <Users size={21} />
-        </button>
-
-        <button title="Settings" aria-label="Settings" className="flex h-11 w-11
-          items-center justify-center text-neutral-400
-          transition hover:bg-white/10 hover:text-white md:h-12 md:w-12">
-          <Settings size={21} />
-        </button>
+        {[
+          ['/app', 'Inbox', MessageSquare],
+          ['/app/settings', 'Settings', Settings],
+          ['/app/developer', 'Developer', CodeXml],
+        ].map(([path, label, Icon]) => (
+          <NavLink key={path} to={path} end title={label} aria-label={label}
+            className={({ isActive }) => `grid size-11 place-items-center md:size-12 ${isActive
+              ? 'bg-[#F9E547] text-black' : 'text-neutral-400 hover:bg-white/10 hover:text-white'}`}>
+            <Icon size={21} />
+          </NavLink>
+        ))}
       </nav>
 
       <div className="flex items-center gap-2 md:mt-auto md:flex-col md:gap-3">
-        <div className="h-10 w-10 overflow-hidden border-2
+        <div className="hidden h-10 w-10 overflow-hidden border-2 sm:block
           border-white bg-[#C7B8FF]">
           {avatar ? (
             <img src={avatar} alt="Profile" className="h-full w-full object-cover"/>

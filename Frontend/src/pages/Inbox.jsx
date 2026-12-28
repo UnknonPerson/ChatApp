@@ -1,5 +1,6 @@
 
 import { useEffect } from 'react'
+import { useOutlet } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 
 import Sidebar from '../components/inbox/Sidebar'
@@ -15,6 +16,7 @@ import useSocket from '../hooks/useSocket'
 
 export default function Inbox() {
   const dispatch = useDispatch()
+  const page = useOutlet()
 
   useSocket()
 
@@ -35,7 +37,7 @@ export default function Inbox() {
       >
         <Sidebar />
 
-        <div className="flex min-h-0 min-w-0 flex-1 md:flex-row">
+        {page || <div className="flex min-h-0 min-w-0 flex-1 md:flex-row">
           {/* Conversation list */}
           <div
             className={`h-full min-h-0 w-full shrink-0 md:w-[260px] lg:w-[340px] xl:w-[390px]
@@ -53,7 +55,7 @@ export default function Inbox() {
               onBack={() => dispatch(clearActiveConversation())}
             />
           </div>
-        </div>
+        </div>}
       </div>
     </main>
   )

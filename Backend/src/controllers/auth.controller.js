@@ -6,8 +6,8 @@ import { hashToken } from '../utils/hashToken.js'
 
 export const register = async (req, res) => {
     try {
-        const { username, email, password } = req.body;
-        if (!username || !email || !password) {
+        const { username, email, password } = req.body ?? {};
+        if (![username, email, password].every(value => typeof value === "string" && value.length > 0)) {
             return res.status(400).json({
                 message: "All fields are required."
             });
@@ -71,9 +71,9 @@ export const register = async (req, res) => {
 
 export const login = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body ?? {};
 
-        if (!email || !password) {
+        if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
             return res.status(400).json({ message: "email and password required" });
         }
 
@@ -215,7 +215,7 @@ export const refreshAccessToken = async (req, res) => {
                 $set: { revokedAt: now }
             },
             {
-                new: true
+                returnDocument: "after"
             }
         );
 

@@ -65,8 +65,11 @@ export const createTypingSocketHandlers = ({
             participants: socket.userId,
         });
 
-    const register = (socket) => {
+    const register = (socket, cancelJoin) => {
+        // A stop or leave can arrive while MongoDB checks membership.
+        const pending = new Map();
         socket.on("typing", async (conversationId) => {
+            const attempt = Symbol();
             try {
                 if (
                     typeof conversationId !== "string" ||
@@ -74,8 +77,10 @@ export const createTypingSocketHandlers = ({
                     !socket.rooms?.has(conversationId)
                 ) return;
 
+                pending.set(conversationId, attempt);
                 const conversation = await findParticipantConversation(socket, conversationId);
-                if (!conversation) return;
+                if (pending.get(conversationId) !== attempt || !conversation ||
+                    !socket.rooms.has(conversationId) || socket.disconnected) return;
 
                 let users = typingByConversation.get(conversationId);
                 if (!users) {
@@ -111,6 +116,8 @@ export const createTypingSocketHandlers = ({
                 }
             } catch (error) {
                 console.error("Typing event processing failed:", error);
+            } finally {
+                if (pending.get(conversationId) === attempt) pending.delete(conversationId);
             }
         });
 
@@ -121,8 +128,8 @@ export const createTypingSocketHandlers = ({
                     !CONVERSATION_ID_PATTERN.test(conversationId)
                 ) return;
 
-                const conversation = await findParticipantConversation(socket, conversationId);
-                if (!conversation) return;
+                pending.delete(conversationId);
+                if (!conversationsBySocket.get(socket.id)?.has(conversationId)) return;
                 removeSocketFromConversation(socket, conversationId);
             } catch (error) {
                 console.error("Stop typing event processing failed:", error);
@@ -136,8 +143,9 @@ export const createTypingSocketHandlers = ({
                     !CONVERSATION_ID_PATTERN.test(conversationId)
                 ) return;
 
-                const conversation = await findParticipantConversation(socket, conversationId);
-                if (!conversation) return;
+                cancelJoin?.(conversationId);
+                pending.delete(conversationId);
+                if (!socket.rooms.has(conversationId)) return;
 
                 removeSocketFromConversation(socket, conversationId);
                 await socket.leave(conversationId);
@@ -147,6 +155,7 @@ export const createTypingSocketHandlers = ({
         });
 
         socket.on("disconnect", () => {
+            pending.clear();
             const conversations = [...(conversationsBySocket.get(socket.id) || [])];
             for (const conversationId of conversations) {
                 removeSocketFromConversation(socket, conversationId);
@@ -154,5 +163,5 @@ export const createTypingSocketHandlers = ({
         });
     };
 
-    return { register };
+    return { register, removeSocketFromConversation };
 };

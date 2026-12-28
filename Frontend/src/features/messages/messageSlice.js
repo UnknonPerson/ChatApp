@@ -86,11 +86,8 @@ const compareMessagesChronologically = (left, right) => {
 const mergeMessageLists = (currentMessages = [], incomingMessages = []) => {
   const messagesById = new Map()
 
-  for (const message of currentMessages) {
-    const id = normalizeId(message._id)
-    if (!id) continue
-    messagesById.set(id, mergeMessage(messagesById.get(id) || {}, message))
-  }
+  // Stored messages are already normalized. Reuse untouched objects across pages.
+  for (const message of currentMessages) messagesById.set(normalizeId(message._id), message)
 
   for (const message of incomingMessages) {
     const id = normalizeId(message._id)
@@ -104,10 +101,23 @@ const mergeMessageLists = (currentMessages = [], incomingMessages = []) => {
 const upsertMessage = (state, conversationId, message) => {
   const key = normalizeId(conversationId)
   if (!key || !message?._id) return
-  state.messagesByConversation[key] = mergeMessageLists(
-    state.messagesByConversation[key] || [],
-    [message]
-  )
+  const messages = state.messagesByConversation[key] ??= []
+  const id = normalizeId(message._id)
+  const index = messages.findLastIndex(item => normalizeId(item._id) === id)
+  const merged = mergeMessage(index < 0 ? {} : messages[index], message)
+  if (index >= 0) {
+    if (messages[index].createdAt === merged.createdAt) {
+      messages[index] = merged
+      return
+    }
+    messages.splice(index, 1)
+  }
+  if (!messages.length || compareMessagesChronologically(messages.at(-1), merged) <= 0) {
+    messages.push(merged)
+    return
+  }
+  const position = messages.findIndex(item => compareMessagesChronologically(item, merged) > 0)
+  messages.splice(position, 0, merged)
 }
 
 const clearFetchRequest = (state, conversationId, page, requestId) => {
@@ -126,13 +136,14 @@ const clearFetchRequest = (state, conversationId, page, requestId) => {
 
 const clearSendRequest = (state, conversationId, requestId) => {
   const requests = state.sendRequestsByConversation[conversationId]
-  if (!requests) return
+  if (!requests?.[requestId]) return false
 
   delete requests[requestId]
   state.sendingByConversation[conversationId] = Object.keys(requests).length > 0
   if (!state.sendingByConversation[conversationId]) {
     delete state.sendRequestsByConversation[conversationId]
   }
+  return true
 }
 
 export const fetchMessages = createAsyncThunk(
@@ -186,6 +197,10 @@ const messageSlice = createSlice({
   initialState,
 
   reducers: {
+    invalidateMessageHistory: (state) => {
+      // Retain cached messages, but recheck recent receipts when each chat reopens.
+      state.initialPageLoadedByConversation = {}
+    },
     clearMessagesError: (state, action) => {
       const conversationId = action.payload && normalizeId(action.payload)
       if (conversationId) delete state.errorsByConversation[conversationId]
@@ -198,15 +213,19 @@ const messageSlice = createSlice({
     },
 
     updateMessageDelivery: (state, action) => {
-      const { messageId, userId, deliveredAt } = action.payload
+      const { conversationId, messageId, userId, deliveredAt } = action.payload
       const targetMessageId = normalizeId(messageId)
       const targetUserId = normalizeId(userId)
 
-      Object.values(state.messagesByConversation).forEach((messages) => {
-        const message = messages.find(
+      // Older servers omitted conversationId.
+      const chats = conversationId
+        ? [state.messagesByConversation[normalizeId(conversationId)] || []]
+        : Object.values(state.messagesByConversation)
+      for (const messages of chats) {
+        const message = messages.findLast(
           (item) => normalizeId(item._id) === targetMessageId
         )
-        if (!message) return
+        if (!message) continue
 
         const receipt = message.receipts?.find(
           (item) => normalizeId(item.user) === targetUserId
@@ -214,7 +233,8 @@ const messageSlice = createSlice({
         if (receipt) {
           receipt.deliveredAt = latestTimestamp(receipt.deliveredAt, deliveredAt)
         }
-      })
+        break
+      }
     },
 
     markMessagesRead: (state, action) => {
@@ -239,6 +259,10 @@ const messageSlice = createSlice({
 
   extraReducers: (builder) => {
     builder
+      .addCase('conversations/conversationRemoved', (state, action) => {
+        const id = normalizeId(action.payload)
+        for (const key of Object.keys(initialState)) delete state[key][id]
+      })
       .addCase(fetchMessages.pending, (state, action) => {
         const id = normalizeId(action.meta.arg.conversationId)
         const page = Number(action.meta.arg.page || 1)
@@ -308,13 +332,13 @@ const messageSlice = createSlice({
       .addCase(sendMessage.fulfilled, (state, action) => {
         const { conversationId, message } = action.payload
         const id = normalizeId(conversationId)
-        clearSendRequest(state, id, action.meta.requestId)
+        if (!clearSendRequest(state, id, action.meta.requestId)) return
         upsertMessage(state, id, message)
       })
 
       .addCase(sendMessage.rejected, (state, action) => {
         const id = normalizeId(action.meta.arg.conversationId)
-        clearSendRequest(state, id, action.meta.requestId)
+        if (!clearSendRequest(state, id, action.meta.requestId)) return
         state.errorsByConversation[id] =
           action.payload || action.error.message || 'Failed to send message'
       })
@@ -322,6 +346,7 @@ const messageSlice = createSlice({
 })
 
 export const {
+  invalidateMessageHistory,
   clearMessagesError,
   addIncomingMessage,
   updateMessageDelivery,

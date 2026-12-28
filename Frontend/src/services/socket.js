@@ -7,8 +7,13 @@ export const connectSocket = ({ deferConnect = false } = {}) => {
   if (socket?.connected) return socket
 
   if (!socket) {
-    socket = io(import.meta.env.VITE_SOCKET_URL, {
+    const proxy = import.meta.env.VERCEL_PROXY
+    socket = io(proxy ? window.location.origin : import.meta.env.VITE_SOCKET_URL, {
       withCredentials: true,
+      // Avoid leaving an initial polling session alive when a tab closes mid-upgrade.
+      // Same-origin HTTP polling keeps the session cookie first-party on Vercel.
+      transports: proxy ? ['polling'] : ['websocket', 'polling'],
+      tryAllTransports: true,
       autoConnect: false,
       reconnection: true,
       reconnectionAttempts: Infinity,

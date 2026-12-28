@@ -352,7 +352,12 @@ test("read acknowledgements update only that recipient and broadcast once to the
     assert.deepEqual(secondResponse.messageIds, []);
     assert.ok(harness.messages[0].receipts[0].readAt instanceof Date);
     assert.equal(harness.messages[0].receipts[1].readAt, null);
-    assert.equal(harness.emitted.length, 1);
-    assert.equal(harness.emitted[0].room, `user:${ids.sender}`);
-    assert.equal(harness.emitted[0].event, "messages_read");
+    assert.equal(harness.emitted.length, 2);
+    assert.deepEqual(harness.emitted[0], {
+        room: `user:${ids.recipientA}`,
+        event: "unread_changed",
+        payload: { conversationId: ids.conversationA },
+    });
+    assert.equal(harness.emitted[1].room, `user:${ids.sender}`);
+    assert.equal(harness.emitted[1].event, "messages_read");
 });

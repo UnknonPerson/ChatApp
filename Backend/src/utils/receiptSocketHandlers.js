@@ -98,7 +98,7 @@ export const registerReceiptSocketHandlers = (
                     },
                 },
                 {
-                    new: true,
+                    returnDocument: "after",
                     arrayFilters: [
                         {
                             "receipt.user": socket.userId,
@@ -134,8 +134,9 @@ export const registerReceiptSocketHandlers = (
                 deliveredAt: updatedReceipt?.deliveredAt ?? deliveredAt,
             };
 
-            io.to(getUserRoomName(updatedMessage.sender))
-                .emit("message_status_updated", status);
+            if (!conversation.groupOwner || conversation.participants.some(id => asId(id) === asId(updatedMessage.sender))) {
+                io.to(getUserRoomName(updatedMessage.sender)).emit("message_status_updated", status);
+            }
 
             respond(callback, { success: true, ...status });
         } catch (error) {
@@ -205,6 +206,9 @@ export const registerReceiptSocketHandlers = (
                 }
             );
 
+            if (updateResult.modifiedCount > 0) {
+                io.to(getUserRoomName(socket.userId)).emit("unread_changed", { conversationId });
+            }
             const updatedMessages = updateResult.modifiedCount > 0
                 ? await Message.find({
                     _id: { $in: uniqueMessageIds },
@@ -228,6 +232,7 @@ export const registerReceiptSocketHandlers = (
             }
 
             for (const [senderId, updatedMessageIds] of messagesBySender) {
+                if (conversation.groupOwner && !conversation.participants.some(id => asId(id) === senderId)) continue;
                 io.to(getUserRoomName(senderId)).emit("messages_read", {
                     conversationId,
                     userId: socket.userId,

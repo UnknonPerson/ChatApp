@@ -110,7 +110,7 @@ export default function Login() {
       <div className="my-7 flex items-center gap-3">
         <div className="h-[2px] flex-1 bg-black/15" />
         <span className="text-xs font-black text-neutral-400">
-          NEW TO NEOCHAT?
+          NEW TO BAAT KARO?
         </span>
         <div className="h-[2px] flex-1 bg-black/15" />
       </div>

@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --color-neo-bg: #f5f0e8;
-  --color-neo-yellow: #f9e547;
-  --color-neo-black: #171717;
-  --color-neo-purple: #c7b8ff;
-  --color-neo-coral: #ff8066;
+  --color-baat-bg: #f5f0e8;
+  --color-baat-yellow: #f9e547;
+  --color-baat-black: #171717;
+  --color-baat-purple: #c7b8ff;
+  --color-baat-coral: #ff8066;
 }
 
 * {
@@ -14,8 +14,8 @@
 
 body {
   margin: 0;
-  background: var(--color-neo-bg);
-  color: var(--color-neo-black);
+  background: var(--color-baat-bg);
+  color: var(--color-baat-black);
   font-family: Arial, Helvetica, sans-serif;
 }
 

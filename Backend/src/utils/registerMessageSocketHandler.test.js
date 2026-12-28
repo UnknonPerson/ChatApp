@@ -16,11 +16,15 @@ test("Socket.IO retry returns the existing message with the REST-compatible ackn
     const conversation = {
         _id: conversationId,
         participants: [senderId, recipientId],
-        save: async () => { conversationSaves += 1; },
     };
-    const Conversation = { findById: async () => conversation };
+    const Conversation = {
+        findById: async () => conversation,
+        updateOne: async () => { conversationSaves += 1; return { matchedCount: 1 }; },
+    };
     const Message = {
-        findOne: async (query) => messages.find((message) =>
+        findOne: (query) => !query.clientMessageId
+            ? { sort() { return this; }, select() { return this; }, lean: () => messages.at(-1) }
+            : messages.find((message) =>
             message.sender === query.sender &&
             message.conversation === query.conversation &&
             message.clientMessageId === query.clientMessageId
@@ -61,6 +65,7 @@ test("Socket.IO retry returns the existing message with the REST-compatible ackn
     assert.equal(messages.length, 1);
     assert.equal(conversationSaves, 1);
     assert.equal(broadcasts.length, 2);
+    assert.deepEqual(broadcasts[0].room, [`user:${senderId}`, `user:${recipientId}`]);
 });
 
 test("Socket.IO rejects a malformed client message ID", async () => {

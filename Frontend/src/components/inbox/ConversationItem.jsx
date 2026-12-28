@@ -1,5 +1,6 @@
 
-import { CheckCheck } from 'lucide-react'
+import MessageTicks from '../chat/MessageTicks'
+import { Users } from 'lucide-react'
 
 function getOtherParticipant(conversation, currentUserId) {
   return conversation.participants?.find(
@@ -35,6 +36,7 @@ export default function ConversationItem({
   const otherUser = getOtherParticipant(conversation, currentUserId)
   const isOnline = onlineUserIds.includes(String(otherUser?._id))
   const lastMessage = conversation.lastMessage
+  const ownPreview = currentUserId && String(lastMessage?.sender?._id ?? lastMessage?.sender) === String(currentUserId)
 
   return (
     <button
@@ -48,7 +50,7 @@ export default function ConversationItem({
     >
       <div className="relative h-12 w-12 shrink-0 border-2
         border-black bg-[#C7B8FF]">
-        {otherUser?.profilePicture ? (
+        {conversation.groupOwner ? <Users className="m-auto h-full" /> : otherUser?.profilePicture ? (
           <img
             src={otherUser.profilePicture}
             alt={otherUser.username}
@@ -62,18 +64,18 @@ export default function ConversationItem({
             {otherUser?.username?.charAt(0)?.toUpperCase() || '?'}
           </div>
         )}
-        <span
+        {!conversation.groupOwner && <span
           role="img"
           aria-label={isOnline ? 'Online' : 'Offline'}
           title={isOnline ? 'Online' : 'Offline'}
           className={`absolute -bottom-1 -right-1 h-3.5 w-3.5 border-2 border-white ${isOnline ? 'bg-emerald-500' : 'bg-neutral-400'}`}
-        />
+        />}
       </div>
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
           <h3 className="truncate text-sm font-black">
-            {otherUser?.username || 'Unknown user'}
+            {conversation.groupName || otherUser?.username || 'Unknown user'}
           </h3>
 
           <span className="shrink-0 text-[10px] font-bold text-neutral-500">
@@ -83,9 +85,16 @@ export default function ConversationItem({
 
         <div className="mt-1 flex items-center justify-between gap-2">
           <p className="truncate text-xs font-medium text-neutral-600">
-            {lastMessage?.content || 'Start a conversation'}
+            {lastMessage?.content || lastMessage?.attachmentName || 'Start a conversation'}
           </p>
-          {lastMessage && <CheckCheck size={14} className="shrink-0" />}
+          {conversation.unreadCount > 0 ? (
+            <span
+              aria-label={`${conversation.unreadCount} unread messages`}
+              className="shrink-0 border-2 border-black bg-[#C7B8FF] px-1.5 text-xs font-black"
+            >
+              {conversation.unreadCount}
+            </span>
+          ) : ownPreview && <MessageTicks receipts={lastMessage.receipts} />}
         </div>
       </div>
     </button>

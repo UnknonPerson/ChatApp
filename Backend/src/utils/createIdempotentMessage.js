@@ -21,10 +21,10 @@ const idempotencyQuery = ({ conversationId, senderId, clientMessageId }) => ({
     clientMessageId,
 });
 
-const assertSameRequest = (existingMessage, content, messageType) => {
+const assertSameRequest = (existingMessage, content, messageType, hash) => {
     if (
         existingMessage.content !== content ||
-        existingMessage.messageType !== messageType
+        existingMessage.messageType !== messageType || existingMessage.attachmentHash !== hash
     ) {
         throw new IdempotencyKeyConflictError();
     }
@@ -36,15 +36,17 @@ export const createIdempotentMessage = async ({
     conversation,
     senderId,
     content,
+    attachment,
     clientMessageId,
 }) => {
     const conversationId = conversation._id ?? conversation;
-    const messageType = "text";
+    const messageType = attachment ? "file" : "text";
     const messageData = {
         conversation: conversationId,
         sender: senderId,
         content,
         messageType,
+        ...attachment,
         receipts: createMessageReceipts(conversation.participants, senderId),
     };
 
@@ -64,7 +66,7 @@ export const createIdempotentMessage = async ({
     const existingMessage = await Message.findOne(query);
 
     if (existingMessage) {
-        assertSameRequest(existingMessage, content, messageType);
+        assertSameRequest(existingMessage, content, messageType, attachment?.attachmentHash);
         return { message: existingMessage, created: false };
     }
 
@@ -83,7 +85,7 @@ export const createIdempotentMessage = async ({
         const racedMessage = await Message.findOne(query);
         if (!racedMessage) throw error;
 
-        assertSameRequest(racedMessage, content, messageType);
+        assertSameRequest(racedMessage, content, messageType, attachment?.attachmentHash);
         return { message: racedMessage, created: false };
     }
 };

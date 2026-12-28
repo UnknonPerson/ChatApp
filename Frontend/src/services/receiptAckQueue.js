@@ -20,13 +20,15 @@ export const createReceiptAckQueue = ({
   const completedReads = new Map()
   const blockedReads = new Set()
 
-  const clearCompletedReadSet = (conversationId) => {
+  const completedReadSet = (conversationId) => {
     const key = conversationId.toLowerCase()
     if (!completedReads.has(key)) completedReads.set(key, new Set())
     return completedReads.get(key)
   }
 
-  const retry = (kind, key, request) => {
+  const retry = (kind, key, request, response) => {
+    const wait = response?.code === 'RATE_LIMITED' ? response.retryAfterMs : 0
+    if (wait > 0) request.attempts = 0
     if (request.attempts > maxRetries) {
       if (kind === 'delivery') {
         deliveryInFlight.delete(key)
@@ -55,7 +57,7 @@ export const createReceiptAckQueue = ({
 
       if (kind === 'delivery') sendDelivery(key, request)
       else sendRead(key, request)
-    }, retryDelayMs * (2 ** Math.max(0, request.attempts - 1)))
+    }, wait || retryDelayMs * (2 ** Math.max(0, request.attempts - 1)))
   }
 
   const finishDelivery = (key, request, error, response) => {
@@ -76,7 +78,7 @@ export const createReceiptAckQueue = ({
       return
     }
 
-    retry('delivery', key, request)
+    retry('delivery', key, request, response)
   }
 
   const sendDelivery = (key, request) => {
@@ -96,7 +98,7 @@ export const createReceiptAckQueue = ({
     if (!error && response?.success) {
       for (const id of request.messageIds) {
         pending?.delete(id)
-        clearCompletedReadSet(request.conversationId).add(id)
+        completedReadSet(request.conversationId).add(id)
       }
       readInFlight.delete(key)
       if (pending?.size === 0) reads.delete(key)
@@ -112,7 +114,7 @@ export const createReceiptAckQueue = ({
       return
     }
 
-    retry('read', key, request)
+    retry('read', key, request, response)
   }
 
   const sendRead = (key, request) => {
@@ -153,7 +155,7 @@ export const createReceiptAckQueue = ({
     }
   }
 
-  const onConnect = () => {
+  const clearInFlight = () => {
     blockedDeliveries.clear()
     blockedReads.clear()
     for (const request of deliveryInFlight.values()) {
@@ -164,13 +166,29 @@ export const createReceiptAckQueue = ({
     }
     deliveryInFlight.clear()
     readInFlight.clear()
-    for (const item of deliveries.values()) item.attempts = 0
+  }
+
+  const onConnect = () => {
+    clearInFlight()
     flush()
+  }
+
+  const reset = () => {
+    socket?.off('connect', onConnect)
+    socket = null
+    clearInFlight()
+    deliveries.clear()
+    reads.clear()
+    completedReads.clear()
+    completedDeliveries.clear()
   }
 
   const attach = (nextSocket) => {
     if (!nextSocket || socket === nextSocket) return
-    if (socket) socket.off('connect', onConnect)
+    if (socket) {
+      socket.off('connect', onConnect)
+      clearInFlight()
+    }
     socket = nextSocket
     socket.on('connect', onConnect)
     if (socket.connected) flush()
@@ -196,7 +214,7 @@ export const createReceiptAckQueue = ({
     }
 
     const pending = reads.get(key)
-    const completed = clearCompletedReadSet(conversationId)
+    const completed = completedReadSet(conversationId)
     for (const id of messageIds) {
       if (validId(id) && !completed.has(id.toLowerCase())) {
         pending.add(id.toLowerCase())
@@ -205,7 +223,7 @@ export const createReceiptAckQueue = ({
     flush()
   }
 
-  return { attach, queueDelivery, queueRead, flush };
+  return { attach, queueDelivery, queueRead, flush, reset }
 };
 
 export const receiptAckQueue = createReceiptAckQueue();

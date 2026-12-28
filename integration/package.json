@@ -1,0 +1,10 @@
+{
+  "name": "baat-karo-integration",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test regression.test.js" },
+  "devDependencies": {
+    "mongodb-memory-server-core": "12.1.0",
+    "playwright-core": "^1.56.0"
+  }
+}

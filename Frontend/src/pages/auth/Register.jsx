@@ -153,7 +153,7 @@ export default function Register() {
 
       <p className="mt-5 text-center text-xs font-medium
         leading-5 text-neutral-500">
-        By creating an account, you agree to use NeoChat
+        By creating an account, you agree to use Baat Karo
         responsibly and respectfully.
       </p>
 
@@ -161,7 +161,7 @@ export default function Register() {
         Already have an account?{' '}
         <Link to="/login" className="underline decoration-2
           underline-offset-4 hover:text-[#D94C35]">
-          Login here
+          Log in here
         </Link>
       </div>
     </AuthLayout>

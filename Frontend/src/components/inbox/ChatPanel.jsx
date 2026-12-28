@@ -1,10 +1,10 @@
 
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import {
   MessageSquare,
   ArrowLeft,
-  MoreHorizontal,
+  Users,
 } from 'lucide-react'
 
 import {
@@ -17,9 +17,11 @@ import MessageComposer from '../chat/MessageComposer'
 import { formatTypingIndicator } from '../chat/typingIndicator'
 
 const EMPTY_MESSAGES = []
+const GroupDialog = lazy(() => import('./GroupDialog'))
 
 export default function ChatPanel({ onBack }) {
   const dispatch = useDispatch()
+  const [groupDetails, setGroupDetails] = useState(null)
   const [typingState, setTypingState] = useState({ conversationId: '', users: [] })
 
   const { items, activeConversationId } = useSelector(
@@ -76,8 +78,6 @@ export default function ChatPanel({ onBack }) {
     if (!socket) return
 
     const joinRoom = () => {
-      console.log('Joining conversation room:', conversationId)
-
       socket.emit('join_conversation', String(conversationId))
     }
 
@@ -140,16 +140,21 @@ export default function ChatPanel({ onBack }) {
       if (String(payload?.conversationId) !== activeConversationId || !payload?.userId) return
       stopUser(payload.userId)
     }
-    socket.on('user_typing', handleTyping)
-    socket.on('user_stopped_typing', handleStopped)
-    return () => {
-      socket.off('user_typing', handleTyping)
-      socket.off('user_stopped_typing', handleStopped)
+    const clearTyping = () => {
       setTypingState((current) => current.conversationId === activeConversationId
         ? { conversationId: '', users: [] }
         : current)
       timers.forEach((timer) => clearTimeout(timer))
       timers.clear()
+    }
+    socket.on('user_typing', handleTyping)
+    socket.on('user_stopped_typing', handleStopped)
+    socket.on('disconnect', clearTyping)
+    return () => {
+      socket.off('user_typing', handleTyping)
+      socket.off('user_stopped_typing', handleStopped)
+      socket.off('disconnect', clearTyping)
+      clearTyping()
     }
   }, [conversationId, user?._id])
 
@@ -270,7 +275,7 @@ export default function ChatPanel({ onBack }) {
               items-center justify-center overflow-hidden
               border-2 border-black bg-[#C7B8FF] font-black"
           >
-            {otherUser?.profilePicture ? (
+            {conversation.groupOwner ? <Users /> : otherUser?.profilePicture ? (
               <img
                 src={otherUser.profilePicture}
                 alt={otherUser.username}
@@ -285,23 +290,28 @@ export default function ChatPanel({ onBack }) {
 
           <div className="min-w-0">
             <h2 className="truncate font-black">
-              {otherUser?.username || 'Unknown user'}
+              {conversation.groupName || otherUser?.username || 'Unknown user'}
             </h2>
 
             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-              <span className={`h-2 w-2 ${otherUserOnline ? 'bg-emerald-500' : 'bg-neutral-400'}`} />
-              {otherUserOnline ? 'ONLINE' : 'OFFLINE'}
+              {conversation.groupOwner ? conversation.participants.length + ' members' : <>
+                <span className={`h-2 w-2 ${otherUserOnline ? 'bg-emerald-500' : 'bg-neutral-400'}`} />
+                {otherUserOnline ? 'ONLINE' : 'OFFLINE'}
+              </>}
             </p>
           </div>
         </div>
 
-        <button
-          className="flex h-11 w-11 items-center
-            justify-center hover:bg-[#F9E547]"
-          aria-label="More options"
+        {conversation.groupOwner && <button
+          className="grid size-11 shrink-0 place-items-center border-2 border-black bg-[#F9E547]"
+          aria-label="Group members" title="Group members" aria-haspopup="dialog"
+          onClick={() => setGroupDetails(conversationId)}
         >
-          <MoreHorizontal size={22} />
-        </button>
+          <Users size={22} />
+        </button>}
+        {conversation.groupOwner && groupDetails === conversationId && <Suspense fallback={null}>
+          <GroupDialog group={conversation} onClose={() => setGroupDetails(null)} />
+        </Suspense>}
       </header>
 
       {/* Load older messages */}
@@ -345,6 +355,7 @@ export default function ChatPanel({ onBack }) {
 
       {/* Composer */}
       <MessageComposer
+        key={conversationKey}
         onSend={handleSend}
         sending={sending}
         conversationId={String(conversationId)}

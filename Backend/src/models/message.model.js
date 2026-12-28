@@ -59,6 +59,10 @@ const messageSchema = new mongoose.Schema(
             default: "text"
         },
 
+        attachmentName: String,
+        attachmentHash: String,
+        attachmentBytes: { type: Buffer, select: false },
+
         // Delivery and read status for each recipient
         receipts: {
             type: [receiptSchema],

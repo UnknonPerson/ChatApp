@@ -24,10 +24,14 @@ test("REST retry returns the same message and does not advance lastMessage twice
     let conversationSaves = 0;
     const restoreFindConversation = replaceStatic(Conversation, "findById", async () => ({
         _id: conversationId,
-        participants: [{ equals: (id) => String(id) === senderId }, recipientId],
-        save: async () => { conversationSaves += 1; },
+        participants: [{ _id: senderId, equals: (id) => String(id) === senderId }, recipientId],
     }));
-    const restoreFindMessage = replaceStatic(Message, "findOne", async (query) =>
+    t.mock.method(Conversation, "updateOne", async () => {
+        conversationSaves += 1;
+        return { matchedCount: 1 };
+    });
+    const restoreFindMessage = replaceStatic(Message, "findOne", (query) =>
+        !query.clientMessageId ? { sort() { return this; }, select() { return this; }, lean: () => records.at(-1) } :
         records.find((message) =>
             message.sender === query.sender &&
             message.conversation === query.conversation &&
@@ -36,6 +40,7 @@ test("REST retry returns the same message and does not advance lastMessage twice
     );
     const restoreCreateMessage = replaceStatic(Message, "create", async (data) => {
         const message = { ...data, _id: String(nextMessageId++).padStart(24, "0") };
+        message.toObject = () => ({ ...message });
         records.push(message);
         return message;
     });
@@ -45,7 +50,11 @@ test("REST retry returns the same message and does not advance lastMessage twice
         restoreCreateMessage();
     });
 
+    const events = [];
+    t.mock.method(Message, "populate", async () => { throw new Error("unavailable"); });
+    const io = { to: rooms => ({ emit: (name, data) => events.push({ rooms, name, data }) }) };
     const request = {
+        app: { locals: { io } },
         user: { userId: senderId },
         body: { conversationId, content: " hello ", clientMessageId },
     };
@@ -66,4 +75,8 @@ test("REST retry returns the same message and does not advance lastMessage twice
     assert.equal(firstResponse.body.data._id, retryResponse.body.data._id);
     assert.equal(records.length, 1);
     assert.equal(conversationSaves, 1);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].name, "new_message");
+    assert.equal(events[0].data.sender, senderId);
+    assert.deepEqual(events[0].rooms, [`user:${senderId}`, `user:${recipientId}`]);
 });

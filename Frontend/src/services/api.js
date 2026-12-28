@@ -1,8 +1,9 @@
 
 import axios from 'axios'
 
+const apiBase = import.meta.env.VERCEL_PROXY ? '/api/v1' : import.meta.env.VITE_API_URL
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL,
+  baseURL: apiBase,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -41,7 +42,7 @@ api.interceptors.response.use(
     try {
       if (!refreshPromise) {
         refreshPromise = axios.post(
-          `${import.meta.env.VITE_API_URL}/auth/refresh`,
+          `${apiBase}/auth/refresh`,
           {},
           { withCredentials: true }
         ).finally(() => {

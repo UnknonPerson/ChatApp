@@ -33,7 +33,7 @@ export const fetchProfile = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       return await authAPI.getProfile()
-    } catch (error) {
+    } catch {
       return rejectWithValue('Session expired')
     }
   }
@@ -65,6 +65,9 @@ const authSlice = createSlice({
   initialState,
 
   reducers: {
+    profileUpdated: (state, action) => {
+      if (state.user?._id === action.payload._id) state.user = { ...state.user, ...action.payload }
+    },
     clearAuthError: (state) => {
       state.error = null
     },
@@ -85,10 +88,12 @@ const authSlice = createSlice({
       })
 
       .addCase(login.pending, (state) => {
+        delete state.profileRequestId
         state.loading = true
         state.error = null
       })
       .addCase(login.fulfilled, (state, action) => {
+        state.isInitialized = true
         state.loading = false
         state.user = action.payload
         state.isAuthenticated = true
@@ -98,16 +103,21 @@ const authSlice = createSlice({
         state.error = action.payload
       })
 
-      .addCase(fetchProfile.pending, (state) => {
+      .addCase(fetchProfile.pending, (state, action) => {
+        state.profileRequestId = action.meta.requestId
         state.loading = true
       })
       .addCase(fetchProfile.fulfilled, (state, action) => {
+        if (state.profileRequestId !== action.meta.requestId) return
+        delete state.profileRequestId
         state.loading = false
         state.isInitialized = true
         state.user = action.payload
         state.isAuthenticated = true
       })
-      .addCase(fetchProfile.rejected, (state) => {
+      .addCase(fetchProfile.rejected, (state, action) => {
+        if (state.profileRequestId !== action.meta.requestId) return
+        delete state.profileRequestId
         state.loading = false
         state.isInitialized = true
         state.user = null
@@ -115,6 +125,8 @@ const authSlice = createSlice({
       })
 
       .addCase(logout.fulfilled, (state) => {
+        delete state.profileRequestId
+        state.loading = false
         state.user = null
         state.isAuthenticated = false
         state.error = null
@@ -122,6 +134,6 @@ const authSlice = createSlice({
   },
 })
 
-export const { clearAuthError } = authSlice.actions
+export const { clearAuthError, profileUpdated } = authSlice.actions
 
 export default authSlice.reducer

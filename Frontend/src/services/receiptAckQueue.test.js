@@ -43,6 +43,39 @@ const makeScheduler = () => {
   }
 }
 
+test('account reset cancels retries and discards pending and completed receipts', () => {
+  const scheduler = makeScheduler()
+  const queue = createReceiptAckQueue(scheduler)
+  const first = makeSocket()
+  const second = makeSocket()
+  const chat = 'a'.repeat(24)
+  const id = 'b'.repeat(24)
+  queue.queueRead(first, chat, [id])
+  first.calls[0].callback(new Error('timeout'))
+  queue.queueDelivery(first, id)
+  first.calls[1].callback(null, { success: true })
+  queue.reset()
+  assert.ok(scheduler.timers[0].cancelled)
+  queue.attach(second)
+  assert.equal(second.calls.length, 0)
+  queue.queueDelivery(second, id)
+  queue.queueRead(second, chat, [id])
+  first.trigger('connect')
+  assert.equal(second.calls.length, 2)
+})
+
+test('read rate limiting waits for the server window before retrying', () => {
+  const socket = makeSocket()
+  const scheduler = makeScheduler()
+  const queue = createReceiptAckQueue(scheduler)
+  queue.queueRead(socket, 'a'.repeat(24), ['b'.repeat(24)])
+  socket.calls[0].callback(null, { success: false, retryable: true, code: 'RATE_LIMITED', retryAfterMs: 12000 })
+  assert.equal(scheduler.timers[0].delay, 12000)
+  scheduler.runNext()
+  assert.equal(socket.calls.length, 2)
+  socket.calls[1].callback(null, { success: true })
+})
+
 test('delivery acknowledgement uses callback and suppresses duplicate queued events', () => {
   const socket = makeSocket()
   const queue = createReceiptAckQueue()

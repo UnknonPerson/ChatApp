@@ -6,12 +6,12 @@ export const createPresenceSocketHandlers = ({ io, Conversation }) => {
     const socketsByUser = new Map();
 
     const conversationPeers = async (userId) => {
-        const conversations = await Conversation.find(
+        const conversations = Conversation.find(
             { participants: userId },
             { participants: 1 }
-        );
+        ).lean().cursor({ batchSize: 100 });
         const peers = new Set();
-        for (const conversation of conversations || []) {
+        for await (const conversation of conversations) {
             for (const participant of conversation.participants || []) {
                 const peerId = idOf(participant);
                 if (peerId !== userId) peers.add(peerId);

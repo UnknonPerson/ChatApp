@@ -14,7 +14,7 @@ connectDB()
     .then(() => {
 
         // Initialize Socket.IO
-        initializeSocket(httpServer);
+        app.locals.io = initializeSocket(httpServer);
 
         const PORT = process.env.PORT || 5000;
         
