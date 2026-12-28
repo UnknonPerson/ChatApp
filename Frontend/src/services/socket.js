@@ -13,6 +13,7 @@ export const connectSocket = ({ deferConnect = false } = {}) => {
       // Avoid leaving an initial polling session alive when a tab closes mid-upgrade.
       // Same-origin HTTP polling keeps the session cookie first-party on Vercel.
       transports: proxy ? ['polling'] : ['websocket', 'polling'],
+      addTrailingSlash: !proxy,
       tryAllTransports: true,
       autoConnect: false,
       reconnection: true,
